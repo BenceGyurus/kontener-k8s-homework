@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Kubernetes Homework</title>
+  <style>
+    body { font-family: sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
+    nav { display: flex; gap: 0.5rem; margin: 1rem 0; }
+    pre { background: #f4f4f4; padding: 0.8rem; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <h1>Kubernetes Homework</h1>
+  <nav>
+    <button onclick="call('/api/message')">Message</button>
+    <button onclick="call('/api/info')">Info</button>
+    <button onclick="call('/api/compute?seconds=5')">Compute (5s)</button>
+  </nav>
+  <pre id="out">Click a button.</pre>
+  <script>
+    const out = document.getElementById("out");
+    async function call(path) {
+      out.textContent = "Loading...";
+      try {
+        const res = await fetch(path, { cache: "no-store" });
+        const text = await res.text();
+        try { out.textContent = JSON.stringify(JSON.parse(text), null, 2); }
+        catch { out.textContent = text; }
+      } catch (e) { out.textContent = e; }
+    }
+  </script>
+</body>
+</html>
