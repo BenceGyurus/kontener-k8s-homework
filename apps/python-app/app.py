@@ -12,8 +12,8 @@ from flask import Flask, jsonify, request
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", stream=sys.stdout)
 logger = logging.getLogger("python-app")
 
-APP_VERSION = os.environ.get("APP_VERSION", "1.0")
-APP_MESSAGE = os.environ.get("APP_MESSAGE", "Hello from Python!")
+APP_VERSION = os.environ.get("APP_VERSION", "2.0")
+APP_MESSAGE = os.environ.get("APP_MESSAGE", "Hello from Python! This is version 2.0!!!")
 
 app = Flask(__name__)
 
