@@ -34,10 +34,10 @@ flowchart TD
 ## 3. Docker image készítése
 A Python image-et GitHub Actions segítségével automatikusan készítem el (`v*.*.*` git tagekre) és `ghcr.io`-ról húzom le a feladat során. Ehhez elkészítettem a `v1.0.0` (`1.0`) és a `v2.0.0` (`2.0`) verziót is. Mivel a backend és a load generator is ugyanezt az image-et használja (`ghcr.io/bencegyurus/kontener-k8s-homework:1.0`), csak az `APP_MODE` környezeti változó különbözik közöttük.
 
-Ha lokálisan szeretném lebuildelni az image-et:
+Ha lokálisan szeretném lebuildelni a jelenlegi verziót:
 ```bash
 cd apps/python-app
-docker build -t ghcr.io/bencegyurus/kontener-k8s-homework:1.0 .
+docker build -t ghcr.io/bencegyurus/kontener-k8s-homework:2.0 .
 ```
 
 ## 4. Kubernetes telepítés
@@ -230,24 +230,24 @@ A HPA a `metrics-server` adataiból nézi, hogy mennyit használ a `python-backe
 ### Python backend pod törlése
 Hibatűrésnél kipróbáltam, hogy törlök egy meglévő podot a következő paranccsal:
 ```bash
-kubectl delete pod python-backend-5df4bd8cf5-pbhxn -n digz9p
+kubectl delete pod python-backend-5df4bd8cf5-rblmd -n digz9p
 ```
 
 Látható, hogy az új pod már azelőtt létrejött, hogy a másik pod megszűnt volna:
 ```text
-kube@jump:~$ kubectl get pods -n digz9p -w
-NAME                                    READY   STATUS        RESTARTS        AGE
-nginx-frontend-79d7c864fd-95s6w         1/1     Running       3 (3h21m ago)   3h21m
-python-backend-5df4bd8cf5-5bkbs         1/1     Running       0               13s
-python-backend-5df4bd8cf5-mxl72         1/1     Running       0               3h4m
-python-backend-5df4bd8cf5-pbhxn         1/1     Terminating   0               3h20m
-python-load-generator-c48d8c44d-hzt6t   1/1     Running       0               40m
+kube@jump:~$ kubectl get po -n digz9p
+NAME                                    READY   STATUS        RESTARTS   AGE
+nginx-frontend-59bb7f4d65-487t8         1/1     Running       0          13m
+python-backend-5df4bd8cf5-nzsln         1/1     Running       0          26s
+python-backend-5df4bd8cf5-rblmd         1/1     Terminating   0          13m
+python-backend-5df4bd8cf5-xfxb7         1/1     Running       0          13m
+python-load-generator-767d45fb4-rdr97   1/1     Running       0          13m
 ```
 
-És ebben az állapotban is válaszol a kérésekre, hiszen maradt még egy érintetlen pod:
+És ebben az állapotban is válaszol a kérésekre, hiszen maradt még érintetlen pod:
 ```text
-kube@jump:~$ curl -s http://10.254.0.88:31556/api/info
-{"hostname":"python-backend-5df4bd8cf5-62xp7","version":"1.0.0"}
+kube@jump:~$ curl http://10.254.0.88:31556/api/info
+{"hostname":"python-backend-5df4bd8cf5-xfxb7","version":"1.0.0"}
 ```
 
 ### Nginx frontend pod törlése
