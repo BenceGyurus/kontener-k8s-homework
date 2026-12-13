@@ -67,7 +67,6 @@ def health():
 
 
 def run_load_generator() -> None:
-    """Send batches of concurrent /api/compute requests configured via environment variables."""
     try:
         backend_url = os.environ["BACKEND_URL"].rstrip("/")
         interval = float(os.environ["REQUEST_INTERVAL"])
