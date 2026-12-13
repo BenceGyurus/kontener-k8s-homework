@@ -417,7 +417,7 @@ python-load-generator-5d55b9cd86-mv5xd   1/1     Running   0          105s
 ### Alap működés és frontend elérése
 A következő paranccsal tudom az általam választott portot továbbítani a gépemre, hogy meg tudjam nyitni a böngészőmben:
 ```bash
-ssh -i ~/.ssh/kulcs.pem -L 31556:10.254.0.88:31556 kube@130.127.132.222
+ssh -i ~/.ssh/kulcs.pem -L 31556:10.254.0.88:31556 ...
 ```
 Az IP-cím az 1-es node-nak az IP-címe, de írhattam volna a masternek vagy bármelyik másik node-nak az IP-címét is, mivel a service elvégzi a routingot is a load balancing mellett.
 
