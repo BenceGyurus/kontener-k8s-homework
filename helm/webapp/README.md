@@ -1,4 +1,4 @@
-# home-work-digz9p Helm chart
+# digz9phw Helm chart
 
 Ez a Helm chart telepíti a kétszintű Nginx és Python webes alkalmazást, a hozzá tartozó load generatort, valamint a HPA-t a python backend-hez.
 
