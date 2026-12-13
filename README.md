@@ -151,7 +151,17 @@ Mindhárom deploymenthez beállítottam a feladat által kért CPU és memória 
 
 A `kubectl top pods -n digz9p` mérések az előző fejezetben láthatók a három terhelési szint mellett.
 
-<!-- TODO: Az 5 elméleti kérdés megválaszolása (CPU request vs limit, CPU throttling, memory OOMKilled, HPA + CPU request kapcsolata, melyik komponens fogyasztja a legtöbb CPU-t) -->
+### Elméleti kérdések
+1. **Mi a különbség a CPU `requests` és `limits` között?**
+   A `requests` az a minimum CPU erőforrás, amit a Kubernetes scheduler garantál a podnak (ennyi szabad kapacitásnak biztosan lennie kell a node-on az ütemezéskor). A `limits` pedig a felső határ, annál több CPU-t akkor sem használhat a konténer, ha épp lenne üres kapacitás a node-on.
+2. **Mi történik, ha egy konténer több CPU-t próbál fogyasztani a limitjénél?**
+   A Kubernetes nem lövi ki a podot, hanem CPU throttlingot alkalmaz (visszafogja a konténer CPU-idejét a limitre, pl. a `python-backend` esetében max `500m`-re), így az alkalmazás tovább fut, legfeljebb lassabban válaszol.
+3. **Mi történik, ha egy konténer túllépi a memória limitjét?**
+   A memória nem korlátozható vissza úgy, mint a CPU, ezért ha egy konténer átlépi a memória limitjét, a kernel OOM killerje leállítja (`OOMKilled`, `Exit Code 137`), a Kubernetes pedig újraindítja a podot.
+4. **Miért fontosak a CPU `requests` értékek a HPA számára?**
+   A HPA a `target.type: Utilization` százalékos értékét mindig a beállított CPU `request`-hez viszonyítva számolja ki (nem a limithez vagy a node teljes CPU-jához). Ha nincs megadva CPU `request`, a HPA egyáltalán nem tudja kiszámolni a kihasználtságot.
+5. **Melyik komponensnek kell a legtöbb CPU-t fogyasztania a high-load kísérlet alatt, és miért?**
+   A `python-backend` fogyasztja a legtöbb CPU-t, mert ott fut a prímszám-keresés a `/api/compute` kérésekre. A mérésekben is jól látszott, hogy amíg a backend podok `69m–294m` között pörögtek, addig az `nginx-frontend` `0m`-en, a `python-load-generator` pedig csak `6m`-en állt, hiszen az csak HTTP kéréseket küldözget.
 
 ## 7. HPA (Horizontal Pod Autoscaling)
 A `k8s/python/hpa.yaml` fájlban létrehoztam a `python-hpa` nevű (`autoscaling/v2`) HPA-t a `python-backend` deploymenthez. Ebben definiálva lett, hogy minimum `2`, maximum `5` replika futhat belőle, és `50%`-os CPU terheltség felett kell új podokat létrehoznia.
@@ -215,13 +225,66 @@ Events:
   Normal  SuccessfulRescale  3m48s (x4 over 161m)  horizontal-pod-autoscaler  New size: 2; reason: All metrics below target
 ```
 
-<!-- TODO: CPU request / CPU utilization / HPA skálázás összefüggésének magyarázata (6.2) -->
+### CPU requests, kihasználtság és HPA skálázás kapcsolata
+A HPA a `metrics-server`-től lekérdezett aktuális CPU-használatot elosztja a podok `requests.cpu` értékével (`100m`), így kapja meg a százalékos kihasználtságot (`currentUtilization`). Például ha két `python-backend` pod átlagosan `50m` CPU-t használ, az a `100m`-es requesthez képest pont `50%`. Amint ez az átlag tartósan a `50%`-os cél fölé megy, a HPA feljebb emeli a kívánt replikaszámot (legfeljebb `maxReplicas: 5`-ig), így szétoszlik a terhelés a több pod között és csökken az egy podra jutó CPU-igény. Ha a terhelés visszaesik `50%` alá, a HPA az alapértelmezett ~5 perces stabilizációs ablak lejárta után visszaskáláz `minReplicas: 2`-re.
 
 ## 8. Hibatűrés
-<!-- TODO: Python és Nginx pod törlés + a 7.3-as 5 elméleti kérdés megválaszolása -->
+
+### Python backend pod törlése
+Hibatűrésnél kipróbáltam, hogy törlök egy meglévő podot a következő paranccsal:
+```bash
+kubectl delete pod python-backend-5df4bd8cf5-pbhxn -n digz9p
+```
+
+Látható, hogy az új pod már azelőtt létrejött, hogy a másik pod megszűnt volna:
+```text
+kube@jump:~$ kubectl get pods -n digz9p -w
+NAME                                    READY   STATUS        RESTARTS        AGE
+nginx-frontend-79d7c864fd-95s6w         1/1     Running       3 (3h21m ago)   3h21m
+python-backend-5df4bd8cf5-5bkbs         1/1     Running       0               13s
+python-backend-5df4bd8cf5-mxl72         1/1     Running       0               3h4m
+python-backend-5df4bd8cf5-pbhxn         1/1     Terminating   0               3h20m
+python-load-generator-c48d8c44d-hzt6t   1/1     Running       0               40m
+```
+
+És ebben az állapotban is válaszol a kérésekre, hiszen maradt még egy érintetlen pod:
+```text
+kube@jump:~$ curl -s http://10.254.0.88:31556/api/info
+{"hostname":"python-backend-5df4bd8cf5-62xp7","version":"1.0.0"}
+```
+
+### Nginx frontend pod törlése
+Ezután letöröltem az Nginx podot is, majd egyből lekérdeztem a frontendet:
+```text
+kube@jump:~$ kubectl delete pod -l app=frontend -n digz9p
+pod "nginx-frontend-f5f9dbf-pxbzd" deleted
+kube@jump:~$ curl -s http://10.254.0.88:31556 | head -n 5
+kube@jump:~$ curl -s http://10.254.0.88:31556 | head -n 5
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Kubernetes Homework</title>
+```
+
+Mivel az `nginx-frontend` csak 1 replikával fut, az első `curl` még nem kapott választ, amíg a Kubernetes újraindította a podot, de a második kérésre már automatikusan elindult az új pod és újra kiszolgálta az oldalt.
+
+### Elméleti kérdések
+1. **Mi a `Deployment` szerepe?**
+   A `Deployment` deklarálja az alkalmazás kívánt állapotát (milyen image-ből, milyen beállításokkal és hány replikával fusson), és kezeli a frissítéseket (rolling update) vagy szükség esetén a visszaállást (rollback) egy korábbi verzióra.
+2. **Mi a `ReplicaSet` szerepe?**
+   A `ReplicaSet`-et a `Deployment` hozza létre, és az a feladata, hogy mindig pontosan annyi működő pod fusson a klaszterben, amennyi a kívánt replikaszám. Ha egy pod leáll vagy töröljük, a `ReplicaSet` azonnal indít helyette egy újat.
+3. **Mi a `Service` szerepe?**
+   Mivel a podok újraindításkor vagy átütemezéskor új IP-címet kapnak, a `Service` ad egy állandó belső/külső végpontot és DNS nevet (pl. `python-backend:8080`), és automatikusan szétosztja (load balancing) a bejövő kéréseket az aktuálisan `Ready` állapotú podok között.
+4. **Miért nem töri el véglegesen az alkalmazást egy pod törlése?**
+   Mert a `ReplicaSet` rögtön pótolja a kiesett podot, a `Service` pedig csak az egészséges podokra küld forgalmat. A `python-backend` esetében a `2` replika miatt kiesés nélkül ment tovább az alkalmazás, az `1` replikás `nginx-frontend` pedig pár másodperc alatt újraindult és megint elérhető lett.
+5. **Mi történik a HPA replikaszámmal, amikor egy Python podot törlünk?**
+   A HPA által előírt kívánt replikaszám (`desired`) önmagában a törléstől nem változik meg, a `ReplicaSet` azonnal visszapótolja a hiányzó podot az eredeti darabszámra. A HPA csak akkor növelné a replikaszámot, ha a megmaradó podokon a pótlás ideje alatt átlépné a terhelés az `50%`-ot, és ez a következő HPA kiértékelési ciklusban is fennállna.
 
 ## 9. Helm
-<!-- TODO: Helm chart leírása, deploy.sh használata, 9.5 A-F kísérletek és az uninstall kérdés megválaszolása -->
+Létrehoztam a `helm create webapp` paranccsak a helm mappában egy új helm projektet. A `Chart.yaml`-ben átírtam az alap adatokat illetve a `values.yaml`-ben elkészítettem a nekem szükséges definíciókat illetve létrehoztam a template-eket a templates mappában, a templates-ben megadtam az összes kötelezően paraméterezhető mezőt, amik ugyanazok a fájlok amik a `k8s` mappában is találhatók mint pl. a python deployment vagy service csak paraméterekkel adható meg például a port vagy, hogy mekkora erőforrást használhat. A legérdekessebb paraméter a configmap hiszen itt meg kellett oldani, hogy ha a configmapban (azaz pl. a loadgenerator config részében)  valami változik akkor a deployment és a podok is változzanak amit úgy tudtam, hogy számol belőle egy sha256-os hast és így minden változtatáskor biztosan firrsülni fognak a podok is.
+
+Helm futtatása a `deploy.sh` script segítségével történik ami ellnőrzi, hogy fel van-e telepítve a helm, majd feltölti a helmbe az én helm chart-omat és utána az én namespace-emben le is futtatja, végül pedig kiírja az állapotát.
 
 ## 10. Teszteredmények
 
@@ -282,4 +345,43 @@ A válasz a következő volt:
 {"hostname":"python-backend-5df4bd8cf5-h7nqb","version":"1.0.0"}
 ```
 
-<!-- TODO: A további tesztek (HPA, pod törlés, ConfigMap/image frissítés, Helm) eredményei -->
+### Konfiguráció- és alkalmazásfrissítések
+
+#### Nginx ConfigMap (HTML) frissítés
+Ezt követően módosítottam az `index.html`-ben a `H1` tagben lévő címet az Nginx ConfigMapjában, újraindítottam a deploymentet és kipróbáltam:
+![Kép az update-elt nginxről a laptopomon](assets/kep2.png)
+
+Az első kérésre még a régi jelent meg, mert a rolling update során az új pod mellett még rövid ideig élt a régi is és az szolgálta ki a kérésemet, de a második kérésre már a frissített oldal jött vissza.
+
+#### Python alkalmazás frissítése
+Ezt követően kicseréltem a Python deploymentjében az image-et az előre elkészített `2.0`-ás verzióra, majd figyeltem a rolloutot:
+```text
+kube@jump:~/work/digz9p/kontener-k8s-homework$ kubectl apply -f k8s/python/deployment.yaml
+kubectl rollout status deployment/python-backend -n digz9p
+deployment.apps/python-backend configured
+Waiting for deployment spec update to be observed...
+Waiting for deployment spec update to be observed...
+Waiting for deployment "python-backend" rollout to finish: 0 out of 2 new replicas have been updated...
+Waiting for deployment "python-backend" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "python-backend" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "python-backend" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "python-backend" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "python-backend" rollout to finish: 1 old replicas are pending termination...
+deployment "python-backend" successfully rolled out
+```
+Ezt követően már a `2.0`-ás verzióból kaptam a választ:
+![Kép az update-elt pythonról a laptopomon](assets/kep3.png)
+
+#### Load-generator ConfigMap frissítés
+Végül átírtam az intervallumot a load-generator ConfigMapjában `15`-ről `10`-re, újraindítottam a deploymentet, ami a log alapján át is vette az új értéket:
+```text
+kube@jump:~/work/digz9p/kontener-k8s-homework$ kubectl logs deployment/python-load-generator -n digz9p | head -n 5
+Found 3 pods, using pod/python-load-generator-6dc6df649c-w7k99
+2026-12-12 20:13:26,183 [INFO] Load generator started: url=http://python-backend:8080/api/compute interval=10.0s duration=0.2s concurrency=1
+2026-12-12 20:13:26,491 [INFO] HTTP 200 {"calculation":"prime numbers","execution_time":0.2,"hostname":"python-backend-5dbc679fb4-nvpkx","result":4109}
+2026-12-12 20:13:36,703 [INFO] HTTP 200 {"calculation":"prime numbers","execution_time":0.2,"hostname":"python-backend-5dbc679fb4-nvpkx","result":3562}
+2026-12-12 20:13:46,910 [INFO] HTTP 200 {"calculation":"prime numbers","execution_time":0.2,"hostname":"python-backend-5dbc679fb4-nvpkx","result":3100}
+2026-12-12 20:13:57,144 [INFO] HTTP 200 {"calculation":"prime numbers","execution_time":0.23,"hostname":"python-backend-5dbc679fb4-4lczl","result":3286}
+```
+
+<!-- TODO: Helm tesztek és kimenetek -->
