@@ -1,5 +1,5 @@
 apiVersion: v2
-name: home-work-digz9p
+name: digz9phw
 description: Homework for subject "Konténeralapú felhőplatformok"
 
 # A chart can be either an 'application' or a 'library' chart.
