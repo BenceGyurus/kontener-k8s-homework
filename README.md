@@ -18,15 +18,15 @@ Elkészítettem az `nginx.conf` fájlt, ami az `/api/` valamint a `/health` endp
 ## 2. Architektúra
 ```mermaid
 flowchart TD
-    Browser["Böngésző / HTTP kliens"] --> FrontendSvc["nginx-frontend Service (NodePort: 31556 -> 80)"]
+    Browser["Böngésző / HTTP kliens"] --> FrontendSvc["nginx-frontend Service"]
 
     subgraph digz9p["Namespace: digz9p"]
-        FrontendSvc --> FrontendDep["nginx-frontend Deployment (1 replika)"]
-        NginxCM["nginx-config ConfigMap (nginx.conf, index.html)"] -.-> FrontendDep
-        FrontendDep --> BackendSvc["python-backend Service (ClusterIP: 8080 -> 5000)"]
-        BackendSvc --> BackendDep["python-backend Deployment (2-5 replika, APP_MODE=server)"]
-        HPA["python-hpa (2-5 replika, CPU: 50%)"] -.-> BackendDep
-        LoadGenCM["load-generator-config ConfigMap"] -.-> LoadGenDep["python-load-generator Deployment (1 replika, APP_MODE=load-generator)"]
+        FrontendSvc --> FrontendDep["nginx-frontend Deployment"]
+        NginxCM["nginx-config ConfigMap"] -.-> FrontendDep
+        FrontendDep --> BackendSvc["python-backend Service"]
+        BackendSvc --> BackendDep["python-backend Deployment"]
+        HPA["python-hpa"] -.-> BackendDep
+        LoadGenCM["load-generator-config ConfigMap"] -.-> LoadGenDep["python-load-generator Deployment"]
         LoadGenDep --> BackendSvc
     end
 ```
